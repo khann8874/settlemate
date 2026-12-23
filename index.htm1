@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SettleMate - Group Expense App</title>
+<meta name="theme-color" content="#16a34a">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+<script>
+const manifest = {"name":"SettleMate","short_name":"SettleMate","start_url":".","display":"standalone","background_color":"#ffffff","theme_color":"#16a34a","icons":[{"src":"https://cdn-icons-png.flaticon.com/512/3135/3135715.png","sizes":"512x512","type":"image/png"}]};
+const blob = new Blob([JSON.stringify(manifest)], {type:'application/json'});
+const link = document.createElement('link'); link.rel='manifest'; link.href=URL.createObjectURL(blob); document.head.appendChild(link);
+</script>
+</head>
+<body class="bg-gray-100 p-4">
+<div class="max-w-md mx-auto">
+  <h1 class="text-2xl font-bold text-center mb-1">💰 SettleMate</h1>
+  <p class="text-center text-gray-500 text-sm mb-4">Fair Split - Easy Settle</p>
+  <div id="joinBox" class="bg-white p-4 rounded-xl shadow mb-4">
+    <input id="groupCode" placeholder="Group Code - Ex: DUBAI123" class="w-full border p-2 rounded mb-2">
+    <input id="myName" placeholder="Tumhara Naam" class="w-full border p-2 rounded mb-2">
+    <button onclick="joinGroup()" class="w-full bg-green-600 text-white p-2 rounded font-bold">Group Join Karo</button>
+  </div>
+  <div id="mainApp" class="hidden">
+    <div class="bg-green-600 text-white p-4 rounded-xl mb-4">
+      <p>Group: <b id="showGroup"></b></p>
+      <p>Total Kharcha: <b id="totalSpent">0 AED</b></p>
+      <p>Tumhara Hissa: <b id="myShare">0 AED</b></p>
+    </div>
+    <div class="bg-white p-4 rounded-xl shadow mb-4">
+      <h2 class="font-bold mb-2">Naya Kharcha Add Karo</h2>
+      <input id="itemName" placeholder="Kya Laye? Ex: Chicken" class="w-full border p-2 rounded mb-2">
+      <input id="amount" type="number" placeholder="Kitne Ka? Ex: 120" class="w-full border p-2 rounded mb-2">
+      <select id="paidBy" class="w-full border p-2 rounded mb-2"></select>
+      <button onclick="addExpense()" class="w-full bg-black text-white p-2 rounded font-bold">Add Karo - Sabko Dikhega</button>
+    </div>
+    <div class="bg-white p-4 rounded-xl shadow mb-4">
+      <h2 class="font-bold mb-2">Sabka Kharcha - Live List</h2>
+      <div id="expenseList"></div>
+    </div>
+    <div class="bg-yellow-100 p-4 rounded-xl shadow">
+      <h2 class="font-bold mb-2">Final Hisab - Kaun Kisko Dega?</h2>
+      <div id="settlementList"></div>
+      <button onclick="settleAll()" class="w-full bg-red-500 text-white p-2 rounded mt-2">Sab Settle Ho Gaya</button>
+    </div>
+  </div>
+</div>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyC73iqvCiRaJDeLSlroEqLlIvGLECfWXTQ",
+  authDomain: "group-kharcha-record.firebaseapp.com",
+  databaseURL: "https://group-kharcha-record-default-rtdb.firebaseio.com",
+  projectId: "group-kharcha-record",
+  storageBucket: "group-kharcha-record.firebasestorage.app",
+  messagingSenderId: "175488500965",
+  appId: "1:175488500965:web:7c60c9b37abc0679bb400c",
+  measurementId: "G-DEBXQ7F591"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+let currentGroup = ""; let currentUser = ""; let allExpenses = [];
+function joinGroup(){
+  currentGroup = document.getElementById('groupCode').value.trim().toUpperCase();
+  currentUser = document.getElementById('myName').value.trim();
+  if(!currentGroup || !currentUser) return alert("Group Code aur Naam dalo");
+  document.getElementById('joinBox').classList.add('hidden');
+  document.getElementById('mainApp').classList.remove('hidden');
+  document.getElementById('showGroup').innerText = currentGroup;
+  db.ref('groups/'+currentGroup+'/members/'+currentUser).set(true);
+  db.ref('groups/'+currentGroup+'/members').on('value', snap => {
+    const members = snap.val() ? Object.keys(snap.val()) : [];
+    document.getElementById('paidBy').innerHTML = members.map(m=>`<option>${m}</option>`).join('');
+  });
+  db.ref('groups/'+currentGroup+'/expenses').on('value', snap => {
+    allExpenses = snap.val() ? Object.values(snap.val()) : [];
+    render();
+  });
+}
+function addExpense(){
+  const item = document.getElementById('itemName').value;
+  const amt = parseFloat(document.getElementById('amount').value);
+  const paidBy = document.getElementById('paidBy').value;
+  if(!item || !amt) return alert("Item aur Amount dalo");
+  const id = Date.now();
+  db.ref('groups/'+currentGroup+'/expenses/'+id).set({item, amount: amt, paidBy, date: new Date().toLocaleDateString('en-GB'), addedBy: currentUser});
+  document.getElementById('itemName').value = ""; document.getElementById('amount').value = "";
+}
+function calculateSettlements(expenses, users){
+  const totals = {}; users.forEach(u=>totals[u]=0);
+  expenses.forEach(exp=>{ totals[exp.paidBy]+=exp.amount; });
+  const totalSpent = Object.values(totals).reduce((s,v)=>s+v,0);
+  const avg = users.length ? totalSpent/users.length : 0;
+  const balances = {}; for(const u of users) balances[u]=totals[u]-avg;
+  const debtors=[], creditors=[];
+  for(const u of users){
+    if(balances[u] < -0.01) debtors.push({name:u, amount:-balances[u]});
+    else if(balances[u] > 0.01) creditors.push({name:u, amount:balances[u]});
+  }
+  const settlements=[]; let d=0,c=0;
+  while(d<debtors.length && c<creditors.length){
+    const amt = Math.min(debtors[d].amount, creditors[c].amount);
+    settlements.push({from:debtors[d].name, to:creditors[c].name, amount: amt.toFixed(2)});
+    debtors[d].amount-=amt; creditors[c].amount-=amt;
+    if(debtors[d].amount<0.01) d++; if(creditors[c].amount<0.01) c++;
+  }
+  return {settlements, totalSpent, avg};
+}
+function render(){
+  db.ref('groups/'+currentGroup+'/members').once('value', snap=>{
+    const users = snap.val() ? Object.keys(snap.val()) : [];
+    const {settlements, totalSpent, avg} = calculateSettlements(allExpenses, users);
+    document.getElementById('totalSpent').innerText = totalSpent.toFixed(2)+" AED";
+    document.getElementById('myShare').innerText = avg.toFixed(2)+" AED";
+    document.getElementById('expenseList').innerHTML = allExpenses.slice().reverse().map(e=>`<div class="border-b py-2 flex justify-between"><div><b>${e.item}</b><br><span class="text-xs text-gray-500">${e.date} - ${e.paidBy} ne liya</span></div><b>${e.amount} AED</b></div>`).join('') || "Abhi koi kharcha nahi";
+    document.getElementById('settlementList').innerHTML = settlements.map(s=>`<p class="py-1">🔴 ${s.from} ➡️ <b>${s.to}</b> ko <b>${s.amount} AED</b> dega</p>`).join('') || "<p>Sab barabar hai ✅</p>";
+  });
+}
+function settleAll(){ if(confirm("Kya sabne paisa de diya? Hisab zero kar du?")){ db.ref('groups/'+currentGroup+'/expenses').remove(); } }
+</script>
+</body>
+</html>
